@@ -17,6 +17,19 @@ _FENCE_RE = re.compile(r"```(?:json)?\n?(.*?)```", re.DOTALL)
 class LLMAttributeExtractor:
     def __init__(self, backend: LLMBackend) -> None:
         self.backend = backend
+        self._cache: dict[tuple[int, tuple[str, ...]], dict[str, str]] = {}
+
+    def extract_all_attributes(
+        self,
+        image: Image.Image,
+        attributes: list[tuple[str, BoundingBox | None]],
+    ) -> dict[str, str]:
+        cache_key = (id(image), tuple(name for name, _ in attributes))
+        if cache_key in self._cache:
+            return self._cache[cache_key]
+        result = self._do_batch_call(image, attributes)
+        self._cache[cache_key] = result
+        return result
 
     def extract_attribute(
         self,
@@ -24,30 +37,56 @@ class LLMAttributeExtractor:
         attribute_name: str,
         region: BoundingBox | None,
     ) -> str:
-        builder = PromptBuilder().with_role().with_field_hint(attribute_name).with_rules().with_output_format()
-        if region is not None:
-            builder = builder.with_region_hint(region, image.size)
-        prompt = builder.build()
+        img_id = id(image)
+        for (cached_img_id, attr_names), values in self._cache.items():
+            if cached_img_id == img_id and attribute_name in attr_names:
+                return values.get(attribute_name, "")
+        # Cache miss — only reached via _generic_fallback (no document version matched)
+        result = self._do_batch_call(image, [(attribute_name, region)])
+        self._cache[(img_id, (attribute_name,))] = result
+        return result.get(attribute_name, "")
 
+    def _do_batch_call(
+        self,
+        image: Image.Image,
+        attributes: list[tuple[str, BoundingBox | None]],
+    ) -> dict[str, str]:
+        attr_names = [name for name, _ in attributes]
+        builder = (
+            PromptBuilder()
+            .with_batch_role()
+            .with_batch_fields(attributes, image.size)
+            .with_batch_rules()
+            .with_batch_output_format(attr_names)
+        )
+        prompt = builder.build()
         threshold = config.LLM_CONFIDENCE_THRESHOLD
+
         try:
             raw = self.backend.complete(prompt, image)
         except Exception:  # noqa: BLE001
-            logger.warning("LLM backend failed for attribute '%s'", attribute_name, exc_info=True)
-            return ""
+            logger.warning("LLM backend failed for attributes %s", attr_names, exc_info=True)
+            return dict.fromkeys(attr_names, "")
 
         stripped = _FENCE_RE.sub(r"\1", raw).strip()
 
         try:
             parsed = json.loads(stripped)
-        except json.JSONDecodeError:
-            logger.warning("LLM returned non-JSON for attribute '%s': %r", attribute_name, stripped)
-            return ""
+            if not isinstance(parsed, dict):
+                raise ValueError("Expected a JSON object")
+        except (json.JSONDecodeError, ValueError):
+            logger.warning("LLM returned non-JSON for attributes %s: %r", attr_names, stripped)
+            return dict.fromkeys(attr_names, "")
 
-        if parsed.get("confidence", 0) < threshold:
-            return ""
-
-        value = parsed.get("value")
-        if value is None:
-            return ""
-        return str(value).strip()
+        result: dict[str, str] = {}
+        for name in attr_names:
+            field_data = parsed.get(name, {})
+            if not isinstance(field_data, dict):
+                result[name] = ""
+                continue
+            if field_data.get("confidence", 0) < threshold:
+                result[name] = ""
+                continue
+            value = field_data.get("value")
+            result[name] = str(value).strip() if value is not None else ""
+        return result

@@ -24,7 +24,7 @@ class OllamaBackend:
         self,
         host: str = "http://localhost:11434",
         model: str = "llama3.2-vision",
-        max_tokens: int = 256,
+        max_tokens: int = 512,
     ) -> None:
         self.host = host
         self.model = model
@@ -43,7 +43,7 @@ class OllamaBackend:
 
 
 class OpenAICompatibleBackend:
-    def __init__(self, base_url: str, model: str, api_key: str = "ollama", max_tokens: int = 256) -> None:
+    def __init__(self, base_url: str, model: str, api_key: str = "ollama", max_tokens: int = 512) -> None:
         self.base_url = base_url
         self.model = model
         self.api_key = api_key

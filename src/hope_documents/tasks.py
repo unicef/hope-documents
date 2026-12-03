@@ -10,8 +10,14 @@ from django.utils import timezone
 from django.utils.module_loading import import_string
 
 from hope_documents.archive.models import Attribute, Document
+from hope_documents.archive.region import BoundingBox
 from hope_documents.exceptions import ValidationFailedError
-from hope_documents.extractors import AttributeExtractor, ChainedAttributeExtractor, OCRAttributeExtractor
+from hope_documents.extractors import (
+    AttributeExtractor,
+    BatchAttributeExtractor,
+    ChainedAttributeExtractor,
+    OCRAttributeExtractor,
+)
 from hope_documents.llm.extractor import LLMAttributeExtractor
 from hope_documents.models import AnalysisJob
 from hope_documents.ocr.engine import CV2Config, Processor, TSConfig
@@ -65,6 +71,20 @@ def _validate_attribute(
     return bool(value)
 
 
+def _prime_batch_cache(
+    extractor: AttributeExtractor,
+    image: Image.Image,
+    attr_pairs: list[tuple[str, BoundingBox | None]],
+) -> None:
+    if isinstance(extractor, BatchAttributeExtractor):
+        extractor.extract_all_attributes(image, attr_pairs)
+    elif isinstance(extractor, ChainedAttributeExtractor):
+        for sub in extractor.extractors:
+            if isinstance(sub, BatchAttributeExtractor):
+                sub.extract_all_attributes(image, attr_pairs)
+                break
+
+
 def _match_documents(
     extractor: AttributeExtractor,
     pil_image: Image.Image,
@@ -83,11 +103,15 @@ def _match_documents(
         score = 0
         sx = proc_w / doc.reference_width if doc.reference_width else 1.0
         sy = proc_h / doc.reference_height if doc.reference_height else 1.0
-        for doc_attr in doc.documentattribute_set.all():
-            scaled_region = doc_attr.region.scale(sx, sy) if doc_attr.region else None
-            value = extractor.extract_attribute(pil_image, doc_attr.attribute.name, scaled_region)
+        attr_pairs = [
+            (da.attribute.name, da.region.scale(sx, sy) if da.region else None)
+            for da in doc.documentattribute_set.all()
+        ]
+        _prime_batch_cache(extractor, pil_image, attr_pairs)
+        for doc_attr, (attr_name, scaled_region) in zip(doc.documentattribute_set.all(), attr_pairs, strict=True):
+            value = extractor.extract_attribute(pil_image, attr_name, scaled_region)
             counts = _validate_attribute(
-                doc_attr.attribute.name,
+                attr_name,
                 value,
                 doc_attr.validation_expression,
                 validation_mode,

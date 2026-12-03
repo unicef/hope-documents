@@ -9,7 +9,7 @@ from factories.documents import DocumentAttributeFactory
 from hope_documents.archive.region import BoundingBox
 from hope_documents.extractors import ChainedAttributeExtractor, OCRAttributeExtractor
 from hope_documents.llm.extractor import LLMAttributeExtractor
-from hope_documents.tasks import _build_extractor, _match_documents, process_analysis_job
+from hope_documents.tasks import _build_extractor, _match_documents, _prime_batch_cache, process_analysis_job
 
 
 def _small_image() -> PILImage.Image:
@@ -153,3 +153,55 @@ def test_build_extractor_empty_chain_raises(settings):
     settings.LLM_BACKEND = None
     with pytest.raises(ImproperlyConfigured):
         _build_extractor(MagicMock())
+
+
+# ---------------------------------------------------------------------------
+# _prime_batch_cache
+# ---------------------------------------------------------------------------
+
+
+def test_prime_batch_cache_calls_extract_all_on_batch_extractor():
+    extractor = MagicMock(spec=LLMAttributeExtractor)
+    img = _small_image()
+    attr_pairs = [("first_name", None), ("last_name", None)]
+    _prime_batch_cache(extractor, img, attr_pairs)
+    extractor.extract_all_attributes.assert_called_once_with(img, attr_pairs)
+
+
+def test_prime_batch_cache_calls_first_batch_sub_in_chain():
+    llm_extractor = MagicMock(spec=LLMAttributeExtractor)
+    ocr_extractor = MagicMock(spec=OCRAttributeExtractor)
+    chained = ChainedAttributeExtractor([ocr_extractor, llm_extractor])
+    img = _small_image()
+    attr_pairs = [("first_name", None)]
+    _prime_batch_cache(chained, img, attr_pairs)
+    llm_extractor.extract_all_attributes.assert_called_once_with(img, attr_pairs)
+
+
+def test_prime_batch_cache_no_op_for_ocr_only():
+    ocr_extractor = MagicMock(spec=OCRAttributeExtractor)
+    img = _small_image()
+    # Should not raise; nothing called on ocr_extractor.extract_all_attributes
+    _prime_batch_cache(ocr_extractor, img, [("first_name", None)])
+    assert not hasattr(ocr_extractor, "extract_all_attributes") or not ocr_extractor.extract_all_attributes.called
+
+
+# ---------------------------------------------------------------------------
+# _match_documents: batch cache priming is called once per document version
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_match_documents_primes_batch_cache_before_per_attr_loop():
+    """_prime_batch_cache fires before the per-attribute loop for a BatchAttributeExtractor."""
+    da = DocumentAttributeFactory.create()
+
+    extractor = MagicMock(spec=LLMAttributeExtractor)
+    extractor.extract_attribute.return_value = "value"
+    extractor.extract_all_attributes.return_value = {"first_name": "value"}
+
+    img = _small_image()
+    _match_documents(extractor, img, [da.document], "default")
+
+    extractor.extract_all_attributes.assert_called_once()
+    extractor.extract_attribute.assert_called()

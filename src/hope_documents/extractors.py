@@ -17,6 +17,15 @@ class AttributeExtractor(Protocol):
     ) -> str: ...  # pragma: no cover
 
 
+@runtime_checkable
+class BatchAttributeExtractor(Protocol):
+    def extract_all_attributes(
+        self,
+        image: Image.Image,
+        attributes: list[tuple[str, BoundingBox | None]],
+    ) -> dict[str, str]: ...  # pragma: no cover
+
+
 class OCRAttributeExtractor:
     """Extracts attribute values using OCR.
 

@@ -4,6 +4,7 @@ import pytest
 from PIL import Image as PILImage
 
 from hope_documents.archive.region import BoundingBox
+from hope_documents.extractors import BatchAttributeExtractor
 from hope_documents.llm.extractor import LLMAttributeExtractor
 
 
@@ -17,27 +18,32 @@ def _make_extractor(return_value: str) -> LLMAttributeExtractor:
     return LLMAttributeExtractor(backend)
 
 
+# ---------------------------------------------------------------------------
+# extract_attribute (cache-miss path: fires a 1-field batch call)
+# ---------------------------------------------------------------------------
+
+
 @pytest.mark.django_db
 def test_returns_value_on_high_confidence():
-    ex = _make_extractor('{"value": "BIANCA", "confidence": 0.9}')
+    ex = _make_extractor('{"first_name": {"value": "BIANCA", "confidence": 0.9}}')
     assert ex.extract_attribute(_image(), "first_name", None) == "BIANCA"
 
 
 @pytest.mark.django_db
 def test_returns_empty_on_low_confidence():
-    ex = _make_extractor('{"value": "X", "confidence": 0.3}')
+    ex = _make_extractor('{"first_name": {"value": "X", "confidence": 0.3}}')
     assert ex.extract_attribute(_image(), "first_name", None) == ""
 
 
 @pytest.mark.django_db
 def test_strips_markdown_fence_with_language():
-    ex = _make_extractor('```json\n{"value": "ABC", "confidence": 0.95}\n```')
+    ex = _make_extractor('```json\n{"first_name": {"value": "ABC", "confidence": 0.95}}\n```')
     assert ex.extract_attribute(_image(), "first_name", None) == "ABC"
 
 
 @pytest.mark.django_db
 def test_strips_markdown_fence_no_language():
-    ex = _make_extractor('```\n{"value": "ABC", "confidence": 0.95}\n```')
+    ex = _make_extractor('```\n{"first_name": {"value": "ABC", "confidence": 0.95}}\n```')
     assert ex.extract_attribute(_image(), "first_name", None) == "ABC"
 
 
@@ -59,7 +65,7 @@ def test_returns_empty_on_backend_error():
 def test_uses_full_image_not_crop():
     """Backend must receive the original full image even when a region is provided."""
     backend = MagicMock()
-    backend.complete.return_value = '{"value": "X", "confidence": 0.9}'
+    backend.complete.return_value = '{"first_name": {"value": "X", "confidence": 0.9}}'
     ex = LLMAttributeExtractor(backend)
     img = _image()
     region = BoundingBox.from_rect(10, 10, 50, 30)
@@ -70,18 +76,101 @@ def test_uses_full_image_not_crop():
 
 @pytest.mark.django_db
 def test_confidence_above_one_passes():
-    ex = _make_extractor('{"value": "X", "confidence": 1.5}')
+    ex = _make_extractor('{"first_name": {"value": "X", "confidence": 1.5}}')
     assert ex.extract_attribute(_image(), "first_name", None) == "X"
 
 
 @pytest.mark.django_db
 def test_confidence_negative_fails():
-    ex = _make_extractor('{"value": "X", "confidence": -0.1}')
+    ex = _make_extractor('{"first_name": {"value": "X", "confidence": -0.1}}')
     assert ex.extract_attribute(_image(), "first_name", None) == ""
 
 
 @pytest.mark.django_db
 def test_null_value_returns_empty():
     """JSON null value must never be coerced to the string "None"."""
-    ex = _make_extractor('{"value": null, "confidence": 0.9}')
+    ex = _make_extractor('{"first_name": {"value": null, "confidence": 0.9}}')
     assert ex.extract_attribute(_image(), "first_name", None) == ""
+
+
+# ---------------------------------------------------------------------------
+# extract_all_attributes (batch path)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_extract_all_attributes_returns_all_fields():
+    backend = MagicMock()
+    backend.complete.return_value = (
+        '{"first_name": {"value": "ALICE", "confidence": 0.95}, "last_name": {"value": "SMITH", "confidence": 0.9}}'
+    )
+    ex = LLMAttributeExtractor(backend)
+    img = _image()
+    result = ex.extract_all_attributes(img, [("first_name", None), ("last_name", None)])
+    assert result == {"first_name": "ALICE", "last_name": "SMITH"}
+    backend.complete.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_extract_all_attributes_low_confidence_field_is_empty():
+    backend = MagicMock()
+    backend.complete.return_value = (
+        '{"first_name": {"value": "ALICE", "confidence": 0.95}, "last_name": {"value": "?", "confidence": 0.2}}'
+    )
+    ex = LLMAttributeExtractor(backend)
+    result = ex.extract_all_attributes(_image(), [("first_name", None), ("last_name", None)])
+    assert result["first_name"] == "ALICE"
+    assert result["last_name"] == ""
+
+
+@pytest.mark.django_db
+def test_extract_all_attributes_backend_error_returns_empty_dict():
+    backend = MagicMock()
+    backend.complete.side_effect = RuntimeError("timeout")
+    ex = LLMAttributeExtractor(backend)
+    result = ex.extract_all_attributes(_image(), [("first_name", None), ("last_name", None)])
+    assert result == {"first_name": "", "last_name": ""}
+
+
+# ---------------------------------------------------------------------------
+# cache behaviour
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_cache_reuse_across_extract_attribute_calls():
+    """extract_attribute called twice on the same image fires backend only once."""
+    backend = MagicMock()
+    backend.complete.return_value = (
+        '{"first_name": {"value": "A", "confidence": 0.9}, "last_name": {"value": "B", "confidence": 0.9}}'
+    )
+    ex = LLMAttributeExtractor(backend)
+    img = _image()
+    # Prime the cache via extract_all_attributes
+    ex.extract_all_attributes(img, [("first_name", None), ("last_name", None)])
+    # Both subsequent extract_attribute calls should hit cache, not backend
+    assert ex.extract_attribute(img, "first_name", None) == "A"
+    assert ex.extract_attribute(img, "last_name", None) == "B"
+    backend.complete.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_different_image_objects_bypass_cache():
+    """Cache key uses id(image); a new image object triggers a fresh backend call."""
+    backend = MagicMock()
+    backend.complete.return_value = '{"first_name": {"value": "X", "confidence": 0.9}}'
+    ex = LLMAttributeExtractor(backend)
+    ex.extract_attribute(_image(), "first_name", None)
+    ex.extract_attribute(_image(), "first_name", None)
+    assert backend.complete.call_count == 2
+
+
+# ---------------------------------------------------------------------------
+# Protocol conformance
+# ---------------------------------------------------------------------------
+
+
+def test_llm_extractor_satisfies_batch_protocol():
+    backend = MagicMock()
+    ex = LLMAttributeExtractor(backend)
+    assert isinstance(ex, BatchAttributeExtractor)
