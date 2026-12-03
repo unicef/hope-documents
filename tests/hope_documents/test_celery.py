@@ -5,15 +5,18 @@ from unittest.mock import patch
 @patch("os.environ.setdefault")
 @patch("celery.Celery")
 def test_celery_app_setup(mock_celery_class, mock_setdefault, mock_settings):  # Note argument order
-    # Clear the module from sys.modules to ensure a fresh import
+    import importlib
     import sys
-
-    if "hope_documents.celery" in sys.modules:
-        del sys.modules["hope_documents.celery"]
 
     mock_settings.CELERY_BROKER_URL = "redis://localhost:6379/0"
 
-    from hope_documents.config import celery  # noqa: F401
+    # Import the module afresh even if another test imported it already, and put the real one back afterwards.
+    original = sys.modules.pop("hope_documents.config.celery", None)
+    try:
+        importlib.import_module("hope_documents.config.celery")
+    finally:
+        if original is not None:
+            sys.modules["hope_documents.config.celery"] = original
 
     mock_setdefault.assert_called_once_with("DJANGO_SETTINGS_MODULE", "hope_documents.config.settings")
 
