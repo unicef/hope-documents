@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 
 [[package]]
@@ -989,6 +989,7 @@ wheels = [
 [[package]]
 name = "hope-documents"
 source = { editable = "." }
+default-groups = "all"
 dependencies = [
     { name = "celery", extra = ["redis"] },
     { name = "click" },
@@ -1119,7 +1120,7 @@ requires-dist = [
     { name = "regex", specifier = ">=2025.9.18" },
     { name = "sentry-sdk" },
     { name = "social-auth-app-django", specifier = ">=7.2" },
-    { name = "unicef-security", specifier = ">=1.12" },
+    { name = "unicef-security", specifier = ">=1.12.2" },
 ]
 
 [package.metadata.requires-dev]
@@ -2968,7 +2969,7 @@ wheels = [
 
 [[package]]
 name = "unicef-security"
-version = "1.12.0"
+version = "1.12.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "celery" },
@@ -2982,9 +2983,9 @@ dependencies = [
     { name = "requests" },
     { name = "social-auth-app-django" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/25/76/2fa30c14839a123b81382352fb4d2715d86446e71e0ec4662cad075896b7/unicef_security-1.12.0.tar.gz", hash = "sha256:07dbb821e9dc3fe46d865eb55ebfbc7e0564813c68796c8e38a980c94210b0a0", size = 14526, upload-time = "2026-10-13T13:33:38.914Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cf/36/aa28ebb95e58ebb4a1e71a8a8091da259101eb67feb8df4517912835f28b/unicef_security-1.12.2.tar.gz", hash = "sha256:4b6214bc8aa52d74f236ac3a3815bae32d167ff7c36b05c02775a167d45e0a1e", size = 14540, upload-time = "2026-12-03T12:33:28.222Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/83/e6/8eb240ae8ccde9ac1e08e98809f0104f639a8adcf98907cd6c01aee44c28/unicef_security-1.12.0-py2.py3-none-any.whl", hash = "sha256:ee9552d7fe43d92b8ae8b9b2e8be0c1c5bba8fb8d7099f3ecd6df1dacd72b1b8", size = 23492, upload-time = "2026-10-13T13:33:37.363Z" },
+    { url = "https://files.pythonhosted.org/packages/98/fd/64815dbf207ced9434f523fad35e6141cfd2e62abe2e3b9d6468c0852d58/unicef_security-1.12.2-py2.py3-none-any.whl", hash = "sha256:d9ed8c0bb5cb3a482fdd91d01cf5b9a828e97727bfc035242d9d77ee118ebfad", size = 23498, upload-time = "2026-12-03T12:33:27.175Z" },
 ]
 
 [[package]]
