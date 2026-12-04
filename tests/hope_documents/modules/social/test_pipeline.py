@@ -1,6 +1,33 @@
 from unittest.mock import MagicMock, patch
 
+from django.conf import settings
+from django.test import override_settings
+
 from hope_documents.modules.social.pipeline import save_to_group
+
+
+def test_pipeline_contains_associate_by_email():
+    pipeline = settings.SOCIAL_AUTH_PIPELINE
+    assert "social_core.pipeline.social_auth.associate_by_email" in pipeline
+    idx_assoc_by_email = pipeline.index("social_core.pipeline.social_auth.associate_by_email")
+    idx_get_username = pipeline.index("social_core.pipeline.user.get_username")
+    idx_associate_user = pipeline.index("social_core.pipeline.social_auth.associate_user")
+    assert idx_get_username < idx_assoc_by_email < idx_associate_user
+
+
+def test_logout_url_defined():
+    assert hasattr(settings, "LOGOUT_URL")
+    assert settings.LOGOUT_URL == "/logout/"
+
+
+def test_social_auth_redirect_is_https_is_bool():
+    assert hasattr(settings, "SOCIAL_AUTH_REDIRECT_IS_HTTPS")
+    assert isinstance(settings.SOCIAL_AUTH_REDIRECT_IS_HTTPS, bool)
+
+
+@override_settings(SOCIAL_AUTH_REDIRECT_IS_HTTPS=True)
+def test_social_auth_redirect_is_https_override():
+    assert settings.SOCIAL_AUTH_REDIRECT_IS_HTTPS is True
 
 
 @patch("hope_documents.modules.social.pipeline.Group")

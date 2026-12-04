@@ -16,6 +16,13 @@ DEFAULTS = {
     "AZURE_CLIENT_ID": (str, "", "", "", ""),
     "AZURE_CLIENT_SECRET": (str, "", "", "", ""),
     "AZURE_TENANT_ID": (str, "", "", "", ""),
+    "SOCIAL_AUTH_REDIRECT_IS_HTTPS": (
+        bool,
+        True,
+        False,
+        False,
+        "Force HTTPS for OAuth2 redirects (required behind a proxy).",
+    ),
     "ALLOWED_HOSTS": (list, [], ["127.0.0.1", "localhost"], True, setting("allowed-hosts")),
     "ANYMAIL_IGNORE_RECIPIENT_STATUS": (
         bool,
