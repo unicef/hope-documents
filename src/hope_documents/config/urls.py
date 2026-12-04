@@ -11,6 +11,7 @@ urlpatterns = [
     path("favicon.ico", serve, kwargs={"document_root": settings.STATIC_ROOT, "path": "favicon.ico"}),
     path("admin/", site.urls),
     path("social/", include("social_django.urls", namespace="social")),
+    path("security/", include("unicef_security.urls", namespace="security")),
     path("i18n/", include("django.conf.urls.i18n")),
     path("adminactions/", include("adminactions.urls")),
     path("", include("hope_documents.modules.web.urls")),
