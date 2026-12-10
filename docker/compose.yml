@@ -113,10 +113,11 @@ services:
     image: ollama/ollama
     platform: linux/amd64
     restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "/bin/ollama serve & until /bin/ollama list 2>/dev/null; do sleep 2; done && /bin/ollama pull qwen2.5vl:3b && wait"]
     volumes:
       - ollama_data:/root/.ollama
     healthcheck:
-      test: ["CMD", "ollama", "list"]
+      test: ["CMD", "/bin/ollama", "list"]
       interval: 10s
       timeout: 5s
       retries: 10
