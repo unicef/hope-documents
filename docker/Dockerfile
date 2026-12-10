@@ -7,6 +7,7 @@ ARG BUILD_DATE
 
 RUN set -x \
   && runtimeDeps=" \
+    curl \
     gettext \
     libmagic1 \
     libxml2 \
