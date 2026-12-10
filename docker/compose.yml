@@ -17,6 +17,8 @@ x-env: &env
     - SECRET_KEY=super-secret-key-just-for-testing
     - SESSION_COOKIE_DOMAIN=http://localhost:8000
     - SOCIAL_AUTH_REDIRECT_IS_HTTPS=False
+    - HOPE_EXTRACTOR_CHAIN=ocr
+    - HOPE_LLM_BACKEND={"provider":"hope_documents.llm.backends.OllamaBackend","host":"http://ollama:11434","model":"qwen2.5vl:3b"}
 
 services:
   app:
@@ -107,6 +109,20 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  ollama:
+    image: ollama/ollama
+    platform: linux/amd64
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
 
 volumes:
   postgres_data:
+  ollama_data:
