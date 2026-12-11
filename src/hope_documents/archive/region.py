@@ -1,7 +1,10 @@
 import dataclasses
+import logging
 from typing import Any
 
 from django.db import models
+
+logger = logging.getLogger(__name__)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -59,13 +62,21 @@ class BoundingBoxField(models.JSONField):
         result = super().from_db_value(value, expression, connection)
         if result is None or isinstance(result, BoundingBox):
             return result
-        return BoundingBox.from_dict(result)
+        try:
+            return BoundingBox.from_dict(result)
+        except (TypeError, ValueError, KeyError):
+            logger.warning("BoundingBoxField: unrecognised format %r, discarding", result)
+            return None
 
     def to_python(self, value: Any) -> BoundingBox | None:
         result = super().to_python(value)
         if result is None or isinstance(result, BoundingBox):
             return result
-        return BoundingBox.from_dict(result)
+        try:
+            return BoundingBox.from_dict(result)
+        except (TypeError, ValueError, KeyError):
+            logger.warning("BoundingBoxField: unrecognised format %r, discarding", result)
+            return None
 
     def get_prep_value(self, value: Any) -> Any:
         if isinstance(value, BoundingBox):
