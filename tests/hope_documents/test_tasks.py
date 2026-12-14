@@ -185,6 +185,16 @@ def test_prime_batch_cache_no_op_for_ocr_only():
     assert not hasattr(ocr_extractor, "extract_all_attributes") or not ocr_extractor.extract_all_attributes.called
 
 
+def test_prime_batch_cache_chain_with_no_batch_extractor_is_no_op():
+    """Chain containing only OCR extractors exhausts the loop without raising or calling any batch method."""
+    ocr1 = MagicMock(spec=OCRAttributeExtractor)
+    ocr2 = MagicMock(spec=OCRAttributeExtractor)
+    chained = ChainedAttributeExtractor([ocr1, ocr2])
+    _prime_batch_cache(chained, _small_image(), [AttributeSpec("first_name")])
+    ocr1.extract_attribute.assert_not_called()
+    ocr2.extract_attribute.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # _match_documents: batch cache priming is called once per document version
 # ---------------------------------------------------------------------------

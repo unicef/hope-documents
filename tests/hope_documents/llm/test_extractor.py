@@ -174,3 +174,31 @@ def test_llm_extractor_satisfies_batch_protocol():
     backend = MagicMock()
     ex = LLMAttributeExtractor(backend)
     assert isinstance(ex, BatchAttributeExtractor)
+
+
+@pytest.mark.django_db
+def test_extract_all_attributes_cache_hit_skips_backend():
+    """extract_all_attributes called twice on the same image returns cached result without a second backend call."""
+    backend = MagicMock()
+    backend.complete.return_value = '{"first_name": {"value": "X", "confidence": 0.9}}'
+    ex = LLMAttributeExtractor(backend)
+    img = _image()
+    specs = [AttributeSpec("first_name")]
+    r1 = ex.extract_all_attributes(img, specs)
+    r2 = ex.extract_all_attributes(img, specs)
+    assert r1 == r2
+    backend.complete.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_non_dict_json_top_level_returns_empty():
+    """JSON that parses but is not an object (e.g. an array) returns empty strings for all fields."""
+    ex = _make_extractor('["not", "a", "dict"]')
+    assert ex.extract_attribute(_image(), "first_name", None) == ""
+
+
+@pytest.mark.django_db
+def test_non_dict_field_value_returns_empty():
+    """A field whose JSON value is not an object (plain string instead of {value, confidence}) returns empty."""
+    ex = _make_extractor('{"first_name": "plain string"}')
+    assert ex.extract_attribute(_image(), "first_name", None) == ""
