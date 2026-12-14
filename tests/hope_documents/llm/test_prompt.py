@@ -123,6 +123,21 @@ def test_batch_output_format_contains_all_fields():
     assert "value" in prompt
 
 
+def test_batch_output_format_date_field_shows_iso_placeholder():
+    prompt = PromptBuilder().with_batch_role().with_batch_output_format(["date_of_birth", "first_name"]).build()
+    assert "YYYY-MM-DD" in prompt
+    assert "text or null" in prompt  # non-date field still uses generic placeholder
+
+
+def test_batch_fields_date_name_adds_yyyy_mm_dd_hint():
+    attrs = [AttributeSpec(name="date_of_birth"), AttributeSpec(name="first_name")]
+    prompt = PromptBuilder().with_batch_role().with_batch_fields(attrs, (200, 200)).build()
+    assert "date_of_birth (YYYY-MM-DD)" in prompt
+    assert "first_name" in prompt
+    # first_name has no date hint
+    assert "first_name (YYYY-MM-DD)" not in prompt
+
+
 def test_batch_full_chain():
     bb = BoundingBox.from_rect(10, 10, 20, 20)
     attrs = [AttributeSpec(name="first_name", region=bb), AttributeSpec(name="last_name")]

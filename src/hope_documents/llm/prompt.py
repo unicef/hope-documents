@@ -67,6 +67,8 @@ class PromptBuilder:
         parts = []
         for spec in attributes:
             hints = []
+            if "date" in spec.name:
+                hints.append("YYYY-MM-DD")
             if spec.region is not None and not (spec.region.width == 0 and spec.region.height == 0):
                 cx = (spec.region.top_left.x + spec.region.bottom_right.x) / 2
                 cy = (spec.region.top_left.y + spec.region.bottom_right.y) / 2
@@ -91,8 +93,13 @@ class PromptBuilder:
         return self
 
     def with_batch_output_format(self, attribute_names: list[str]) -> PromptBuilder:
-        field_tmpl = '  "{name}": {{"value": "<text or null>", "confidence": <0.00 to 1.00>}}'
-        fields = ",\n".join(field_tmpl.format(name=name) for name in attribute_names)
+        def _value_placeholder(name: str) -> str:
+            return "<YYYY-MM-DD or null>" if "date" in name else "<text or null>"
+
+        field_tmpl = '  "{name}": {{"value": "{placeholder}", "confidence": <0.00 to 1.00>}}'
+        fields = ",\n".join(
+            field_tmpl.format(name=name, placeholder=_value_placeholder(name)) for name in attribute_names
+        )
         self._sections.append("Respond ONLY with valid JSON in this exact format, no other text:\n{\n" + fields + "\n}")
         return self
 
