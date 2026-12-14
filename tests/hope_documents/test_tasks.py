@@ -7,7 +7,7 @@ from factories.analysis import AnalysisJobFactory
 from factories.documents import DocumentAttributeFactory
 
 from hope_documents.archive.region import BoundingBox
-from hope_documents.extractors import ChainedAttributeExtractor, OCRAttributeExtractor
+from hope_documents.extractors import AttributeSpec, ChainedAttributeExtractor, OCRAttributeExtractor
 from hope_documents.llm.extractor import LLMAttributeExtractor
 from hope_documents.tasks import _build_extractor, _match_documents, _prime_batch_cache, process_analysis_job
 
@@ -163,9 +163,9 @@ def test_build_extractor_empty_chain_raises(settings):
 def test_prime_batch_cache_calls_extract_all_on_batch_extractor():
     extractor = MagicMock(spec=LLMAttributeExtractor)
     img = _small_image()
-    attr_pairs = [("first_name", None), ("last_name", None)]
-    _prime_batch_cache(extractor, img, attr_pairs)
-    extractor.extract_all_attributes.assert_called_once_with(img, attr_pairs)
+    specs = [AttributeSpec("first_name"), AttributeSpec("last_name")]
+    _prime_batch_cache(extractor, img, specs)
+    extractor.extract_all_attributes.assert_called_once_with(img, specs)
 
 
 def test_prime_batch_cache_calls_first_batch_sub_in_chain():
@@ -173,16 +173,15 @@ def test_prime_batch_cache_calls_first_batch_sub_in_chain():
     ocr_extractor = MagicMock(spec=OCRAttributeExtractor)
     chained = ChainedAttributeExtractor([ocr_extractor, llm_extractor])
     img = _small_image()
-    attr_pairs = [("first_name", None)]
-    _prime_batch_cache(chained, img, attr_pairs)
-    llm_extractor.extract_all_attributes.assert_called_once_with(img, attr_pairs)
+    specs = [AttributeSpec("first_name")]
+    _prime_batch_cache(chained, img, specs)
+    llm_extractor.extract_all_attributes.assert_called_once_with(img, specs)
 
 
 def test_prime_batch_cache_no_op_for_ocr_only():
     ocr_extractor = MagicMock(spec=OCRAttributeExtractor)
     img = _small_image()
-    # Should not raise; nothing called on ocr_extractor.extract_all_attributes
-    _prime_batch_cache(ocr_extractor, img, [("first_name", None)])
+    _prime_batch_cache(ocr_extractor, img, [AttributeSpec("first_name")])
     assert not hasattr(ocr_extractor, "extract_all_attributes") or not ocr_extractor.extract_all_attributes.called
 
 
@@ -205,3 +204,20 @@ def test_match_documents_primes_batch_cache_before_per_attr_loop():
 
     extractor.extract_all_attributes.assert_called_once()
     extractor.extract_attribute.assert_called()
+
+
+@pytest.mark.django_db
+def test_match_documents_passes_attribute_spec_with_description():
+    """_match_documents builds AttributeSpec with description from the Attribute model."""
+    da = DocumentAttributeFactory.create(attribute__description="Family name or surname")
+
+    extractor = MagicMock(spec=LLMAttributeExtractor)
+    extractor.extract_attribute.return_value = ""
+    extractor.extract_all_attributes.return_value = {}
+
+    _match_documents(extractor, _small_image(), [da.document], "default")
+
+    specs = extractor.extract_all_attributes.call_args[0][1]
+    assert len(specs) == 1
+    assert specs[0].name == da.attribute.name
+    assert specs[0].description == "Family name or surname"

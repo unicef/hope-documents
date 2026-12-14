@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from PIL import Image
@@ -5,6 +6,13 @@ from PIL import Image
 from hope_documents.archive.region import BoundingBox
 from hope_documents.exceptions import ExtractionError, InvalidImageError
 from hope_documents.ocr.engine import Processor
+
+
+@dataclass
+class AttributeSpec:
+    name: str
+    region: BoundingBox | None = None
+    description: str = ""
 
 
 @runtime_checkable
@@ -22,7 +30,7 @@ class BatchAttributeExtractor(Protocol):
     def extract_all_attributes(
         self,
         image: Image.Image,
-        attributes: list[tuple[str, BoundingBox | None]],
+        attributes: list[AttributeSpec],
     ) -> dict[str, str]: ...  # pragma: no cover
 
 
