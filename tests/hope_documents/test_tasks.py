@@ -2,11 +2,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from PIL import Image as PILImage
+from django.core.exceptions import ImproperlyConfigured
 from factories.analysis import AnalysisJobFactory
 from factories.documents import DocumentAttributeFactory
 
 from hope_documents.archive.region import BoundingBox
-from hope_documents.tasks import _match_documents, process_analysis_job
+from hope_documents.extractors import AttributeSpec, ChainedAttributeExtractor, OCRAttributeExtractor
+from hope_documents.llm.extractor import LLMAttributeExtractor
+from hope_documents.tasks import _build_extractor, _match_documents, _prime_batch_cache, process_analysis_job
 
 
 def _small_image() -> PILImage.Image:
@@ -107,3 +110,124 @@ def test_process_analysis_job_preprocesses_before_fallback():
         process_analysis_job(str(job.pk))
 
     mock_preprocess.assert_called_once()
+
+
+def test_build_extractor_ocr_only(settings):
+    settings.EXTRACTOR_CHAIN = ["ocr"]
+    settings.LLM_BACKEND = None
+    result = _build_extractor(MagicMock())
+    assert isinstance(result, OCRAttributeExtractor)
+
+
+def test_build_extractor_chain(settings):
+    settings.EXTRACTOR_CHAIN = ["ocr", "llm"]
+    settings.LLM_BACKEND = {
+        "provider": "hope_documents.llm.backends.OllamaBackend",
+        "host": "http://localhost:11434",
+        "model": "llama3.2-vision",
+    }
+    result = _build_extractor(MagicMock())
+    assert isinstance(result, ChainedAttributeExtractor)
+
+
+def test_build_extractor_llm_only(settings):
+    settings.EXTRACTOR_CHAIN = ["llm"]
+    settings.LLM_BACKEND = {
+        "provider": "hope_documents.llm.backends.OllamaBackend",
+        "host": "http://localhost:11434",
+        "model": "llama3.2-vision",
+    }
+    result = _build_extractor(MagicMock())
+    assert isinstance(result, LLMAttributeExtractor)
+
+
+def test_build_extractor_llm_no_backend_raises(settings):
+    settings.EXTRACTOR_CHAIN = ["llm"]
+    settings.LLM_BACKEND = None
+    with pytest.raises(ImproperlyConfigured):
+        _build_extractor(MagicMock())
+
+
+def test_build_extractor_empty_chain_raises(settings):
+    settings.EXTRACTOR_CHAIN = [""]
+    settings.LLM_BACKEND = None
+    with pytest.raises(ImproperlyConfigured):
+        _build_extractor(MagicMock())
+
+
+# ---------------------------------------------------------------------------
+# _prime_batch_cache
+# ---------------------------------------------------------------------------
+
+
+def test_prime_batch_cache_calls_extract_all_on_batch_extractor():
+    extractor = MagicMock(spec=LLMAttributeExtractor)
+    img = _small_image()
+    specs = [AttributeSpec("first_name"), AttributeSpec("last_name")]
+    _prime_batch_cache(extractor, img, specs)
+    extractor.extract_all_attributes.assert_called_once_with(img, specs)
+
+
+def test_prime_batch_cache_calls_first_batch_sub_in_chain():
+    llm_extractor = MagicMock(spec=LLMAttributeExtractor)
+    ocr_extractor = MagicMock(spec=OCRAttributeExtractor)
+    chained = ChainedAttributeExtractor([ocr_extractor, llm_extractor])
+    img = _small_image()
+    specs = [AttributeSpec("first_name")]
+    _prime_batch_cache(chained, img, specs)
+    llm_extractor.extract_all_attributes.assert_called_once_with(img, specs)
+
+
+def test_prime_batch_cache_no_op_for_ocr_only():
+    ocr_extractor = MagicMock(spec=OCRAttributeExtractor)
+    img = _small_image()
+    _prime_batch_cache(ocr_extractor, img, [AttributeSpec("first_name")])
+    assert not hasattr(ocr_extractor, "extract_all_attributes") or not ocr_extractor.extract_all_attributes.called
+
+
+def test_prime_batch_cache_chain_with_no_batch_extractor_is_no_op():
+    """Chain containing only OCR extractors exhausts the loop without raising or calling any batch method."""
+    ocr1 = MagicMock(spec=OCRAttributeExtractor)
+    ocr2 = MagicMock(spec=OCRAttributeExtractor)
+    chained = ChainedAttributeExtractor([ocr1, ocr2])
+    _prime_batch_cache(chained, _small_image(), [AttributeSpec("first_name")])
+    ocr1.extract_attribute.assert_not_called()
+    ocr2.extract_attribute.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# _match_documents: batch cache priming is called once per document version
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_match_documents_primes_batch_cache_before_per_attr_loop():
+    """_prime_batch_cache fires before the per-attribute loop for a BatchAttributeExtractor."""
+    da = DocumentAttributeFactory.create()
+
+    extractor = MagicMock(spec=LLMAttributeExtractor)
+    extractor.extract_attribute.return_value = "value"
+    extractor.extract_all_attributes.return_value = {"first_name": "value"}
+
+    img = _small_image()
+    _match_documents(extractor, img, [da.document], "default")
+
+    extractor.extract_all_attributes.assert_called_once()
+    extractor.extract_attribute.assert_called()
+
+
+@pytest.mark.django_db
+def test_match_documents_passes_attribute_spec_with_description():
+    """_match_documents builds AttributeSpec with description from the Attribute model."""
+    da = DocumentAttributeFactory.create(attribute__description="Family name or surname")
+
+    extractor = MagicMock(spec=LLMAttributeExtractor)
+    extractor.extract_attribute.return_value = ""
+    extractor.extract_all_attributes.return_value = {}
+
+    _match_documents(extractor, _small_image(), [da.document], "default")
+
+    specs = extractor.extract_all_attributes.call_args[0][1]
+    assert len(specs) == 1
+    assert specs[0].name == da.attribute.name
+    assert specs[0].description == "Family name or surname"
