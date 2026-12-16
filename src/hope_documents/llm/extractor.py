@@ -6,6 +6,7 @@ from PIL import Image
 from constance import config
 
 from hope_documents.archive.region import BoundingBox
+from hope_documents.extractors import AttributeSpec
 from hope_documents.llm.backends import LLMBackend
 from hope_documents.llm.prompt import PromptBuilder
 
@@ -22,9 +23,9 @@ class LLMAttributeExtractor:
     def extract_all_attributes(
         self,
         image: Image.Image,
-        attributes: list[tuple[str, BoundingBox | None]],
+        attributes: list[AttributeSpec],
     ) -> dict[str, str]:
-        cache_key = (id(image), tuple(name for name, _ in attributes))
+        cache_key = (id(image), tuple(spec.name for spec in attributes))
         if cache_key in self._cache:
             return self._cache[cache_key]
         result = self._do_batch_call(image, attributes)
@@ -42,19 +43,20 @@ class LLMAttributeExtractor:
             if cached_img_id == img_id and attribute_name in attr_names:
                 return values.get(attribute_name, "")
         # Cache miss — only reached via _generic_fallback (no document version matched)
-        result = self._do_batch_call(image, [(attribute_name, region)])
+        result = self._do_batch_call(image, [AttributeSpec(name=attribute_name, region=region)])
         self._cache[(img_id, (attribute_name,))] = result
         return result.get(attribute_name, "")
 
     def _do_batch_call(
         self,
         image: Image.Image,
-        attributes: list[tuple[str, BoundingBox | None]],
+        attributes: list[AttributeSpec],
     ) -> dict[str, str]:
-        attr_names = [name for name, _ in attributes]
+        attr_names = [spec.name for spec in attributes]
         builder = (
             PromptBuilder()
             .with_batch_role()
+            .with_scope()
             .with_batch_fields(attributes, image.size)
             .with_batch_rules()
             .with_batch_output_format(attr_names)
