@@ -1,4 +1,5 @@
 import json
+import logging
 
 import pytest
 from factories.documents import DocumentAttributeFactory
@@ -118,3 +119,17 @@ def test_bounding_box_scale_multiplies_all_corners():
 def test_bounding_box_scale_identity_returns_equal():
     bb = BoundingBox.from_rect(10, 20, 100, 50)
     assert bb.scale(1.0, 1.0) == bb
+
+
+def test_bounding_box_field_from_db_value_bad_format_returns_none(caplog):
+    with caplog.at_level(logging.WARNING, logger="hope_documents.archive.region"):
+        result = BoundingBoxField().from_db_value('{"bad": "data"}', None, None)
+    assert result is None
+    assert "BoundingBoxField" in caplog.text
+
+
+def test_bounding_box_field_to_python_bad_format_returns_none(caplog):
+    with caplog.at_level(logging.WARNING, logger="hope_documents.archive.region"):
+        result = BoundingBoxField().to_python({"bad": "data"})
+    assert result is None
+    assert "BoundingBoxField" in caplog.text

@@ -40,6 +40,18 @@ def test_content_security_policy(anon_client):
 
 
 @pytest.mark.django_db
+def test_non_admin_csp_excludes_unsafe_eval(anon_client):
+    res = anon_client.get("/login/")
+    assert "'unsafe-eval'" not in res.headers["Content-Security-Policy"]
+
+
+@pytest.mark.django_db
+def test_admin_csp_includes_unsafe_eval(anon_client):
+    res = anon_client.get("/admin/login/")
+    assert "'unsafe-eval'" in res.headers["Content-Security-Policy"]
+
+
+@pytest.mark.django_db
 def test_x_xss_protection_not_set(anon_client):
     res = anon_client.get("/login/")
     assert res.status_code == 200
