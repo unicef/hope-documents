@@ -129,22 +129,41 @@ By default only the OCR extractor runs. Setting `HOPE_EXTRACTOR_CHAIN=ocr,llm` e
 | Variable | Required | Description |
 |---|---|---|
 | `HOPE_EXTRACTOR_CHAIN` | No | Comma-separated list of extractors to chain. Default: `ocr`. Use `ocr,llm` to enable the LLM fallback. |
-| `HOPE_LLM_BACKEND` | Yes (if `llm` in chain) | Dotted path to the backend class: `hope_documents.llm.OllamaBackend` or `hope_documents.llm.OpenAICompatibleBackend` |
-| `HOPE_LLM_API_URL` | Yes (if `llm` in chain) | Base URL of the LLM API, e.g. `http://localhost:11434` for local Ollama |
-| `HOPE_LLM_MODEL` | Yes (if `llm` in chain) | Model name as accepted by the backend, e.g. `qwen2.5vl:3b` |
-| `HOPE_LLM_API_KEY` | No | API key for authenticated OpenAI-compatible endpoints; leave unset for local Ollama |
+| `HOPE_LLM_BACKEND` | Yes (if `llm` in chain) | JSON object specifying the backend class and its options (see below). |
 
 ### Backends
 
+`HOPE_LLM_BACKEND` is a JSON object with a `provider` key (the dotted path to the backend class) plus any backend-specific options:
+
 **`OllamaBackend`** — connects to a local [Ollama](https://ollama.com) instance. Recommended models for document OCR: `qwen2.5vl:3b` (fast, good accuracy on CPU), `qwen3-vl:8b` (best quality, needs GPU).
 
-**`OpenAICompatibleBackend`** — calls any endpoint that implements the OpenAI chat completions API (OpenAI, Azure OpenAI, vLLM, LM Studio, etc.).
+| Option | Default | Description |
+|---|---|---|
+| `provider` | — | `hope_documents.llm.backends.OllamaBackend` |
+| `host` | `http://localhost:11434` | Ollama server URL |
+| `model` | `llama3.2-vision` | Model name as registered in Ollama |
+| `max_tokens` | `512` | Maximum tokens the model may generate per call |
+
+**`OpenAICompatibleBackend`** — calls any endpoint that implements the OpenAI chat completions API (Azure OpenAI, vLLM, LM Studio, etc.).
+
+| Option | Default | Description |
+|---|---|---|
+| `provider` | — | `hope_documents.llm.backends.OpenAICompatibleBackend` |
+| `base_url` | — | Base URL of the API, e.g. `https://your-instance.openai.azure.com/` |
+| `model` | — | Model name as accepted by the endpoint, e.g. `gpt-4o` |
+| `api_key` | `ollama` | API key; leave as default for unauthenticated local servers |
+| `max_tokens` | `512` | Maximum tokens the model may generate per call |
 
 ### Example `.env`
 
+Ollama (local):
 ```
 HOPE_EXTRACTOR_CHAIN=ocr,llm
-HOPE_LLM_BACKEND=hope_documents.llm.OllamaBackend
-HOPE_LLM_API_URL=http://localhost:11434
-HOPE_LLM_MODEL=qwen2.5vl:3b
+HOPE_LLM_BACKEND={"provider": "hope_documents.llm.backends.OllamaBackend", "host": "http://localhost:11434", "model": "qwen2.5vl:3b"}
+```
+
+OpenAI-compatible endpoint:
+```
+HOPE_EXTRACTOR_CHAIN=ocr,llm
+HOPE_LLM_BACKEND={"provider": "hope_documents.llm.backends.OpenAICompatibleBackend", "base_url": "https://your-endpoint", "model": "gpt-4o", "api_key": "your-key"}
 ```
