@@ -210,7 +210,8 @@ class DocumentAdmin(ExtraButtonsMixin, admin.ModelAdmin[models.Document]):
             results = []
             for da in doc_attrs:
                 scaled_region = da.region.scale(sx, sy) if da.region else None
-                value = extractor.extract_attribute(image, da.attribute.name, scaled_region)
+                result = extractor.extract_attribute(image, da.attribute.name, scaled_region)
+                value = result.value
                 valid = None
                 if da.validation_expression and value:
                     valid = bool(re.fullmatch(da.validation_expression, value))

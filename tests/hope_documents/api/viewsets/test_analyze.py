@@ -358,7 +358,7 @@ def test_task_generic_fallback_no_documents(document_type, country, png_bytes):
     job = _create_job_with_image(document_type, country, png_bytes)
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.find_single.return_value = ("John", MagicMock(text=""))
+        mock_proc.return_value.find_single.return_value = ("John", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
     job.refresh_from_db()
@@ -382,7 +382,7 @@ def test_task_version_matched(document_type, country, png_bytes):
     job = _create_job_with_image(document_type, country, png_bytes)
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.find_single.return_value = ("John", MagicMock(text=""))
+        mock_proc.return_value.find_single.return_value = ("John", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
     job.refresh_from_db()
@@ -587,7 +587,7 @@ def test_task_lower_scoring_document_does_not_replace_best(document_type, countr
     job = _create_job_with_image(document_type, country, png_bytes)
 
     def _side_effect(image, name):
-        return ("John", MagicMock(text="")) if name == "first_name" else ("", None)
+        return ("John", MagicMock(text="", distance=0)) if name == "first_name" else ("", None)
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
         mock_proc.return_value.find_single.side_effect = _side_effect
@@ -657,7 +657,7 @@ def test_task_fall_back_to_best_match_no_is_valid_key(document_type, country, pn
     )
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text=""))
+        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
     job.refresh_from_db()
@@ -681,7 +681,7 @@ def test_task_fall_back_to_best_match_invalid_value_reduces_score(document_type,
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
         # All extracted values fail validation → score stays 0 → generic fallback
-        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text=""))
+        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
     job.refresh_from_db()
@@ -705,7 +705,7 @@ def test_task_keep_value_mark_invalid_valid_value(document_type, country, png_by
     )
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.find_single.return_value = ("123456789", MagicMock(text=""))
+        mock_proc.return_value.find_single.return_value = ("123456789", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
     job.refresh_from_db()
@@ -729,7 +729,7 @@ def test_task_keep_value_mark_invalid_invalid_value(document_type, country, png_
     )
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text=""))
+        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
     job.refresh_from_db()
@@ -757,7 +757,7 @@ def test_task_treat_as_not_found_invalid(document_type, country, png_bytes):
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
         # "JOHN" fails \d{9} → first_name treated as not found; last_name has no expression → passes
-        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text=""))
+        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
     job.refresh_from_db()
@@ -782,7 +782,7 @@ def test_task_fail_analysis_mode_invalid(document_type, country, png_bytes):
     )
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text=""))
+        mock_proc.return_value.find_single.return_value = ("JOHN", MagicMock(text="", distance=0))
         with pytest.raises(Exception, match="first_name"):
             process_analysis_job(str(job.id))
 
@@ -804,10 +804,10 @@ def test_region_extraction_uses_crop_when_region_set(document_type, country, png
     job = _create_job_with_image(document_type, country, png_bytes)
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.reader.extract.return_value = "MARIO"
+        mock_proc.return_value.reader.extract_with_confidence.return_value = ("MARIO", 0.9)
         process_analysis_job(str(job.id))
 
-    mock_proc.return_value.reader.extract.assert_called_once_with(ANY, psm=6)
+    mock_proc.return_value.reader.extract_with_confidence.assert_called_once_with(ANY, psm=6)
     mock_proc.return_value.find_single.assert_not_called()
 
 
@@ -824,11 +824,11 @@ def test_region_extraction_falls_back_to_full_image_when_crop_empty(document_typ
     job = _create_job_with_image(document_type, country, png_bytes)
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.reader.extract.return_value = ""
-        mock_proc.return_value.find_single.return_value = ("MARIO", MagicMock(text=""))
+        mock_proc.return_value.reader.extract_with_confidence.return_value = ("", 0.0)
+        mock_proc.return_value.find_single.return_value = ("MARIO", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
-    mock_proc.return_value.reader.extract.assert_called_once()
+    mock_proc.return_value.reader.extract_with_confidence.assert_called_once()
     mock_proc.return_value.find_single.assert_called_once()
 
 
@@ -844,10 +844,10 @@ def test_region_extraction_falls_back_when_no_region(document_type, country, png
     job = _create_job_with_image(document_type, country, png_bytes)
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.find_single.return_value = ("MARIO", MagicMock(text=""))
+        mock_proc.return_value.find_single.return_value = ("MARIO", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
-    mock_proc.return_value.reader.extract.assert_not_called()
+    mock_proc.return_value.reader.extract_with_confidence.assert_not_called()
     mock_proc.return_value.find_single.assert_called()
 
 
@@ -865,8 +865,8 @@ def test_region_extraction_crop_exception_falls_back_to_find_single(document_typ
     job = _create_job_with_image(document_type, country, png_bytes)
 
     with patch("hope_documents.tasks.Processor") as mock_proc:
-        mock_proc.return_value.reader.extract.side_effect = ExtractionError("bad crop")
-        mock_proc.return_value.find_single.return_value = ("MARIO", MagicMock(text=""))
+        mock_proc.return_value.reader.extract_with_confidence.side_effect = ExtractionError("bad crop")
+        mock_proc.return_value.find_single.return_value = ("MARIO", MagicMock(text="", distance=0))
         process_analysis_job(str(job.id))
 
     mock_proc.return_value.find_single.assert_called()
