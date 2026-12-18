@@ -4,9 +4,9 @@ import pytest
 from PIL import Image as PILImage
 
 from hope_documents.extractors import (
+    AllAttributeExtractor,
     AttributeExtractor,
     AttributeSpec,
-    BatchAttributeExtractor,
     ChainedAttributeExtractor,
     ExtractionResult,
     OCRAttributeExtractor,
@@ -133,10 +133,18 @@ def test_ocr_extractor_extract_all_attributes_loops_per_spec():
     assert all(r.value == "ALICE" for r in results.values())
 
 
-def test_ocr_extractor_satisfies_batch_protocol():
+def test_ocr_extractor_satisfies_all_attribute_extractor():
     proc = MagicMock()
     extractor = OCRAttributeExtractor(proc)
-    assert isinstance(extractor, BatchAttributeExtractor)
+    assert isinstance(extractor, AllAttributeExtractor)
+
+
+def test_all_attribute_extractor_satisfies_attribute_extractor():
+    """AllAttributeExtractor extends AttributeExtractor — anything satisfying all-attrs also satisfies single-attr."""
+    proc = MagicMock()
+    extractor = OCRAttributeExtractor(proc)
+    assert isinstance(extractor, AllAttributeExtractor)
+    assert isinstance(extractor, AttributeExtractor)
 
 
 # --- ChainedAttributeExtractor cascade ---

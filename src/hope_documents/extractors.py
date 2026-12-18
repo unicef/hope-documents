@@ -35,9 +35,7 @@ class AttributeExtractor(Protocol):
 
 
 @runtime_checkable
-class BatchAttributeExtractor(Protocol):
-    confidence_threshold: float
-
+class AllAttributeExtractor(AttributeExtractor, Protocol):
     def extract_all_attributes(
         self,
         image: Image.Image,
@@ -110,7 +108,7 @@ class OCRAttributeExtractor:
 class ChainedAttributeExtractor:
     """Runs extractors in order; returns first high-confidence result, or best available fallback."""
 
-    def __init__(self, extractors: list[AttributeExtractor]) -> None:
+    def __init__(self, extractors: list[AllAttributeExtractor]) -> None:
         self.extractors = extractors
 
     @property

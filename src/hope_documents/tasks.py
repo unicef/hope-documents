@@ -12,8 +12,8 @@ from django.utils.module_loading import import_string
 from hope_documents.archive.models import Attribute, Document
 from hope_documents.exceptions import ValidationFailedError
 from hope_documents.extractors import (
+    AllAttributeExtractor,
     AttributeSpec,
-    BatchAttributeExtractor,
     ChainedAttributeExtractor,
     ExtractionResult,
     OCRAttributeExtractor,
@@ -26,8 +26,8 @@ from hope_documents.utils.preprocessing import detect_and_normalise
 logger = logging.getLogger(__name__)
 
 
-def _build_extractor(processor: Processor) -> BatchAttributeExtractor:
-    items: list[BatchAttributeExtractor] = []
+def _build_extractor(processor: Processor) -> AllAttributeExtractor:
+    items: list[AllAttributeExtractor] = []
     for name in settings.EXTRACTOR_CHAIN:
         if name == "ocr":
             items.append(OCRAttributeExtractor(processor))
@@ -72,7 +72,7 @@ def _validate_attribute(
 
 
 def _match_documents(
-    extractor: BatchAttributeExtractor,
+    extractor: AllAttributeExtractor,
     pil_image: Image.Image,
     documents: list[Document],
     validation_mode: str,
@@ -120,7 +120,7 @@ def _match_documents(
     return best_version, best_attributes, version_matched
 
 
-def _generic_fallback(extractor: BatchAttributeExtractor, pil_image: Image.Image) -> list[dict]:
+def _generic_fallback(extractor: AllAttributeExtractor, pil_image: Image.Image) -> list[dict]:
     attrs = list(Attribute.objects.filter(system=True))
     specs = [AttributeSpec(name=a.name) for a in attrs]
     results = extractor.extract_all_attributes(pil_image, specs)

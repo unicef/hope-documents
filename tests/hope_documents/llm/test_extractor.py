@@ -4,7 +4,7 @@ import pytest
 from PIL import Image as PILImage
 
 from hope_documents.archive.region import BoundingBox
-from hope_documents.extractors import AttributeSpec, BatchAttributeExtractor
+from hope_documents.extractors import AllAttributeExtractor, AttributeSpec
 from hope_documents.llm.extractor import LLMAttributeExtractor
 
 
@@ -172,10 +172,10 @@ def test_different_image_objects_bypass_cache():
     assert backend.complete.call_count == 2
 
 
-def test_llm_extractor_satisfies_batch_protocol():
+def test_llm_extractor_satisfies_all_attribute_extractor():
     backend = MagicMock()
     ex = LLMAttributeExtractor(backend)
-    assert isinstance(ex, BatchAttributeExtractor)
+    assert isinstance(ex, AllAttributeExtractor)
 
 
 @pytest.mark.django_db
