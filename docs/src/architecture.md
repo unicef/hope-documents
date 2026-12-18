@@ -85,19 +85,28 @@ AnalyzeView
                                    │
                                    ▼
                          resolve Document version
-                         (score candidate versions against extracted values)
+                           for each candidate Document version:
+                             extractor.extract_all_attributes(image, attr_specs)
+                             ├─ one batched call per extractor in the chain
+                             ├─ accepted: confidence >= extractor.confidence_threshold
+                             ├─ fallback: non-empty but below threshold (kept if next extractor also fails)
+                             └─ score = count of accepted + validated attributes
+                           best-scoring version wins; if score=0 → generic fallback
                                    │
                                    ▼
-                         ChainedAttributeExtractor.extract()
-                           ├─ OCRAttributeExtractor.extract()
-                           │    for each DocumentAttribute:
-                           │      ├─ region defined → scale coords by (processed_size / reference_size)
-                           │      │                 → crop image → OCR crop (PSM 6)
-                           │      └─ no region → fuzzy label search (find_single) on full image
-                           │
-                           └─ LLMAttributeExtractor.extract() (if configured)
-                                sends full image + field names to LLM backend
-                                fills in any attributes not extracted by OCR
+                         OCRAttributeExtractor (if in chain)
+                           for each attribute:
+                             ├─ region defined → scale coords → crop → pytesseract.image_to_data
+                             │                                          (confidence = mean word conf)
+                             └─ no region (or crop empty) → find_single fuzzy label search
+                                                             (confidence = heuristic from match distance)
+                           always returns a value — never gates on confidence (chain decides)
+                                   │
+                                   ▼
+                         LLMAttributeExtractor (if in chain, only for unaccepted attrs)
+                           one backend call per document version evaluated
+                           full image + only the missing/low-conf field names sent
+                           LLM_CONFIDENCE_THRESHOLD applied internally
                                    │
                                    ▼
                          validate against validation_expression
@@ -135,25 +144,55 @@ If `reference_width`/`reference_height` are not set (e.g. the document was confi
 
 ## Extraction abstraction
 
-`AttributeExtractor` is a runtime-checkable `Protocol` in `hope_documents/extractors.py`:
+The active extraction chain is controlled by the `HOPE_EXTRACTOR_CHAIN` environment variable (see [Configuration — LLM](#llm-extraction-optional)):
+
+| `HOPE_EXTRACTOR_CHAIN` | Behaviour |
+|---|---|
+| `ocr` | OCR only; all values returned regardless of confidence; validation decides |
+| `llm` | Single LLM call per document; `LLM_CONFIDENCE_THRESHOLD` gates output |
+| `ocr,llm` | OCR first; LLM called only for empty or low-confidence OCR results; OCR value kept as fallback if LLM also fails |
+| `llm,ocr` | LLM first; OCR fills gaps; OCR result kept regardless of confidence |
+
+All extractors live in `hope_documents/extractors.py` and operate on a shared result type:
+
+```python
+@dataclass
+class ExtractionResult:
+    value: str
+    confidence: float  # 0.0 = not found, 1.0 = fully confident
+```
+
+Two runtime-checkable protocols:
 
 ```python
 class AttributeExtractor(Protocol):
-    def extract_attribute(
-        self,
-        image: Image.Image,
-        attribute_name: str,
-        region: BoundingBox | None,
-    ) -> str: ...
+    confidence_threshold: float
+    def extract_attribute(self, image, attribute_name, region) -> ExtractionResult: ...
+
+class BatchAttributeExtractor(Protocol):
+    confidence_threshold: float
+    def extract_all_attributes(self, image, attributes) -> dict[str, ExtractionResult]: ...
 ```
 
-Three concrete implementations ship with the package:
+All three concrete extractors satisfy both protocols. The pipeline always calls `extract_all_attributes` (one batch call per extractor per document version), never the per-attribute `extract_attribute` path.
 
-- **`OCRAttributeExtractor`** — crops each field region and runs Tesseract. The default and primary extractor.
-- **`LLMAttributeExtractor`** — sends the full document image to an Ollama or OpenAI-compatible backend with a structured prompt listing the fields to extract. Used as a fallback when OCR yields nothing for an attribute.
-- **`ChainedAttributeExtractor`** — wraps a list of extractors and tries each in order, stopping as soon as one returns a non-empty value for an attribute. This is what `tasks.py` builds when `EXTRACTOR_CHAIN` contains more than one entry.
+### Concrete extractors
 
-The active chain is controlled by the `HOPE_EXTRACTOR_CHAIN` environment variable (see [Configuration — LLM](#llm-extraction-optional)).
+**`OCRAttributeExtractor`** — crops each field region and runs Tesseract via `pytesseract.image_to_data`. Confidence is the mean per-word confidence score from Tesseract. If a region crop returns empty, falls back to a full-image fuzzy label search with a heuristic confidence based on match distance. Never applies its own threshold — returns all results and lets the chain decide.
+
+**`LLMAttributeExtractor`** — sends the full document image to an Ollama or OpenAI-compatible backend in a single structured prompt listing only the attributes it needs to extract. Applies `LLM_CONFIDENCE_THRESHOLD` internally (returns empty string for below-threshold results) so it behaves correctly when used solo. Caches results per image+attribute-set so repeated calls for the same image are free.
+
+**`ChainedAttributeExtractor`** — runs extractors in order using a best-available cascade:
+
+1. Calls `extract_all_attributes` on extractor 1 with all attributes.
+2. Attributes scoring ≥ `extractor.confidence_threshold` are **accepted** and removed from further consideration.
+3. Non-empty but below-threshold results are kept as a **fallback**.
+4. Only the remaining attributes are passed to extractor 2.
+5. Final result: accepted value > fallback value > empty.
+
+This means the LLM is only called when OCR has gaps or low-confidence results, and low-confidence OCR values are preserved as a safety net if the LLM also fails.
+
+The `extract_attribute` single-attribute path exists for the admin Test Regions tool. It does **not** delegate to `extract_all_attributes` — this preserves the LLM's superset-cache scan (a 1-attr call would create a different cache key and bypass a prior full-batch result). As a consequence, any LLM in the chain would be called once per attribute rather than batched; this path should only be used with OCR-only chains or admin tooling.
 
 ---
 
