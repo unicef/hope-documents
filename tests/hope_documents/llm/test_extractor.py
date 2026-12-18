@@ -21,31 +21,31 @@ def _make_extractor(return_value: str) -> LLMAttributeExtractor:
 @pytest.mark.django_db
 def test_returns_value_on_high_confidence():
     ex = _make_extractor('{"first_name": {"value": "BIANCA", "confidence": 0.9}}')
-    assert ex.extract_attribute(_image(), "first_name", None) == "BIANCA"
+    assert ex.extract_attribute(_image(), "first_name", None).value == "BIANCA"
 
 
 @pytest.mark.django_db
 def test_returns_empty_on_low_confidence():
     ex = _make_extractor('{"first_name": {"value": "X", "confidence": 0.3}}')
-    assert ex.extract_attribute(_image(), "first_name", None) == ""
+    assert ex.extract_attribute(_image(), "first_name", None).value == ""
 
 
 @pytest.mark.django_db
 def test_strips_markdown_fence_with_language():
     ex = _make_extractor('```json\n{"first_name": {"value": "ABC", "confidence": 0.95}}\n```')
-    assert ex.extract_attribute(_image(), "first_name", None) == "ABC"
+    assert ex.extract_attribute(_image(), "first_name", None).value == "ABC"
 
 
 @pytest.mark.django_db
 def test_strips_markdown_fence_no_language():
     ex = _make_extractor('```\n{"first_name": {"value": "ABC", "confidence": 0.95}}\n```')
-    assert ex.extract_attribute(_image(), "first_name", None) == "ABC"
+    assert ex.extract_attribute(_image(), "first_name", None).value == "ABC"
 
 
 @pytest.mark.django_db
 def test_returns_empty_on_json_decode_error():
     ex = _make_extractor("not json at all")
-    assert ex.extract_attribute(_image(), "first_name", None) == ""
+    assert ex.extract_attribute(_image(), "first_name", None).value == ""
 
 
 @pytest.mark.django_db
@@ -53,7 +53,7 @@ def test_returns_empty_on_backend_error():
     backend = MagicMock()
     backend.complete.side_effect = RuntimeError("connection refused")
     ex = LLMAttributeExtractor(backend)
-    assert ex.extract_attribute(_image(), "first_name", None) == ""
+    assert ex.extract_attribute(_image(), "first_name", None).value == ""
 
 
 @pytest.mark.django_db
@@ -72,20 +72,20 @@ def test_uses_full_image_not_crop():
 @pytest.mark.django_db
 def test_confidence_above_one_passes():
     ex = _make_extractor('{"first_name": {"value": "X", "confidence": 1.5}}')
-    assert ex.extract_attribute(_image(), "first_name", None) == "X"
+    assert ex.extract_attribute(_image(), "first_name", None).value == "X"
 
 
 @pytest.mark.django_db
 def test_confidence_negative_fails():
     ex = _make_extractor('{"first_name": {"value": "X", "confidence": -0.1}}')
-    assert ex.extract_attribute(_image(), "first_name", None) == ""
+    assert ex.extract_attribute(_image(), "first_name", None).value == ""
 
 
 @pytest.mark.django_db
 def test_null_value_returns_empty():
     """JSON null value must never be coerced to the string "None"."""
     ex = _make_extractor('{"first_name": {"value": null, "confidence": 0.9}}')
-    assert ex.extract_attribute(_image(), "first_name", None) == ""
+    assert ex.extract_attribute(_image(), "first_name", None).value == ""
 
 
 @pytest.mark.django_db
@@ -97,7 +97,8 @@ def test_extract_all_attributes_returns_all_fields():
     ex = LLMAttributeExtractor(backend)
     img = _image()
     result = ex.extract_all_attributes(img, [AttributeSpec("first_name"), AttributeSpec("last_name")])
-    assert result == {"first_name": "ALICE", "last_name": "SMITH"}
+    assert result["first_name"].value == "ALICE"
+    assert result["last_name"].value == "SMITH"
     backend.complete.assert_called_once()
 
 
@@ -109,8 +110,8 @@ def test_extract_all_attributes_low_confidence_field_is_empty():
     )
     ex = LLMAttributeExtractor(backend)
     result = ex.extract_all_attributes(_image(), [AttributeSpec("first_name"), AttributeSpec("last_name")])
-    assert result["first_name"] == "ALICE"
-    assert result["last_name"] == ""
+    assert result["first_name"].value == "ALICE"
+    assert result["last_name"].value == ""
 
 
 @pytest.mark.django_db
@@ -119,7 +120,8 @@ def test_extract_all_attributes_backend_error_returns_empty_dict():
     backend.complete.side_effect = RuntimeError("timeout")
     ex = LLMAttributeExtractor(backend)
     result = ex.extract_all_attributes(_image(), [AttributeSpec("first_name"), AttributeSpec("last_name")])
-    assert result == {"first_name": "", "last_name": ""}
+    assert result["first_name"].value == ""
+    assert result["last_name"].value == ""
 
 
 @pytest.mark.django_db
@@ -154,8 +156,8 @@ def test_cache_reuse_across_extract_attribute_calls():
     # Prime the cache via extract_all_attributes
     ex.extract_all_attributes(img, [AttributeSpec("first_name"), AttributeSpec("last_name")])
     # Both subsequent extract_attribute calls should hit cache, not backend
-    assert ex.extract_attribute(img, "first_name", None) == "A"
-    assert ex.extract_attribute(img, "last_name", None) == "B"
+    assert ex.extract_attribute(img, "first_name", None).value == "A"
+    assert ex.extract_attribute(img, "last_name", None).value == "B"
     backend.complete.assert_called_once()
 
 
@@ -186,7 +188,7 @@ def test_extract_all_attributes_cache_hit_skips_backend():
     specs = [AttributeSpec("first_name")]
     r1 = ex.extract_all_attributes(img, specs)
     r2 = ex.extract_all_attributes(img, specs)
-    assert r1 == r2
+    assert r1["first_name"].value == r2["first_name"].value
     backend.complete.assert_called_once()
 
 
@@ -194,11 +196,18 @@ def test_extract_all_attributes_cache_hit_skips_backend():
 def test_non_dict_json_top_level_returns_empty():
     """JSON that parses but is not an object (e.g. an array) returns empty strings for all fields."""
     ex = _make_extractor('["not", "a", "dict"]')
-    assert ex.extract_attribute(_image(), "first_name", None) == ""
+    assert ex.extract_attribute(_image(), "first_name", None).value == ""
 
 
 @pytest.mark.django_db
 def test_non_dict_field_value_returns_empty():
     """A field whose JSON value is not an object (plain string instead of {value, confidence}) returns empty."""
     ex = _make_extractor('{"first_name": "plain string"}')
-    assert ex.extract_attribute(_image(), "first_name", None) == ""
+    assert ex.extract_attribute(_image(), "first_name", None).value == ""
+
+
+@pytest.mark.django_db
+def test_llm_extractor_has_confidence_threshold():
+    backend = MagicMock()
+    ex = LLMAttributeExtractor(backend)
+    assert isinstance(ex.confidence_threshold, float)

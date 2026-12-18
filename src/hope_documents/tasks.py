@@ -12,10 +12,10 @@ from django.utils.module_loading import import_string
 from hope_documents.archive.models import Attribute, Document
 from hope_documents.exceptions import ValidationFailedError
 from hope_documents.extractors import (
-    AttributeExtractor,
     AttributeSpec,
     BatchAttributeExtractor,
     ChainedAttributeExtractor,
+    ExtractionResult,
     OCRAttributeExtractor,
 )
 from hope_documents.llm.extractor import LLMAttributeExtractor
@@ -26,8 +26,8 @@ from hope_documents.utils.preprocessing import detect_and_normalise
 logger = logging.getLogger(__name__)
 
 
-def _build_extractor(processor: Processor) -> AttributeExtractor:
-    items: list[AttributeExtractor] = []
+def _build_extractor(processor: Processor) -> BatchAttributeExtractor:
+    items: list[BatchAttributeExtractor] = []
     for name in settings.EXTRACTOR_CHAIN:
         if name == "ocr":
             items.append(OCRAttributeExtractor(processor))
@@ -71,22 +71,8 @@ def _validate_attribute(
     return bool(value)
 
 
-def _prime_batch_cache(
-    extractor: AttributeExtractor,
-    image: Image.Image,
-    attr_specs: list[AttributeSpec],
-) -> None:
-    if isinstance(extractor, BatchAttributeExtractor):
-        extractor.extract_all_attributes(image, attr_specs)
-    elif isinstance(extractor, ChainedAttributeExtractor):
-        for sub in extractor.extractors:
-            if isinstance(sub, BatchAttributeExtractor):
-                sub.extract_all_attributes(image, attr_specs)
-                break
-
-
 def _match_documents(
-    extractor: AttributeExtractor,
+    extractor: BatchAttributeExtractor,
     pil_image: Image.Image,
     documents: list[Document],
     validation_mode: str,
@@ -111,12 +97,12 @@ def _match_documents(
             )
             for da in doc.documentattribute_set.all()
         ]
-        _prime_batch_cache(extractor, pil_image, attr_specs)
+        all_results = extractor.extract_all_attributes(pil_image, attr_specs)
         for doc_attr, spec in zip(doc.documentattribute_set.all(), attr_specs, strict=True):
-            value = extractor.extract_attribute(pil_image, spec.name, spec.region)
+            result = all_results.get(spec.name, ExtractionResult(value="", confidence=0.0))
             counts = _validate_attribute(
                 spec.name,
-                value,
+                result.value,
                 doc_attr.validation_expression,
                 validation_mode,
                 extracted,
@@ -134,12 +120,12 @@ def _match_documents(
     return best_version, best_attributes, version_matched
 
 
-def _generic_fallback(extractor: AttributeExtractor, pil_image: Image.Image) -> list[dict]:
-    result = []
-    for attr in Attribute.objects.filter(system=True):
-        value = extractor.extract_attribute(pil_image, attr.name, None)
-        result.append({"attribute_name": attr.name, "extracted_value": value})
-    return result
+def _generic_fallback(extractor: BatchAttributeExtractor, pil_image: Image.Image) -> list[dict]:
+    attrs = list(Attribute.objects.filter(system=True))
+    specs = [AttributeSpec(name=a.name) for a in attrs]
+    results = extractor.extract_all_attributes(pil_image, specs)
+    empty = ExtractionResult(value="", confidence=0.0)
+    return [{"attribute_name": a.name, "extracted_value": results.get(a.name, empty).value} for a in attrs]
 
 
 @shared_task

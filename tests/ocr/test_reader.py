@@ -75,3 +75,47 @@ def test_reader_extract_passes_psm_override():
     config_arg = m.call_args.kwargs["config"]
     assert "--psm 6" in config_arg
     assert "--psm 11" not in config_arg
+
+
+# --- extract_with_confidence ---
+
+
+def _make_data(texts, confs):
+    """Build a pytesseract DICT-output dict."""
+    return {"text": texts, "conf": confs}
+
+
+def test_extract_with_confidence_returns_text_and_mean_confidence():
+    reader = Reader(TSConfig())
+    data = _make_data(["JOHN", "SMITH"], [80, 60])
+    with mock.patch("pytesseract.image_to_data", return_value=data):
+        text, conf = reader.extract_with_confidence(Mock())
+    assert text == "JOHN SMITH"
+    assert abs(conf - 0.70) < 0.001
+
+
+def test_extract_with_confidence_ignores_rejected_and_blank_words():
+    reader = Reader(TSConfig())
+    # conf=-1 means rejected; blank text is noise
+    data = _make_data(["GOOD", "  ", "ALSO"], [-1, 90, 95])
+    with mock.patch("pytesseract.image_to_data", return_value=data):
+        text, conf = reader.extract_with_confidence(Mock())
+    # -1 row and blank row stripped; only ALSO (95) survives
+    assert text == "ALSO"
+    assert abs(conf - 0.95) < 0.001
+
+
+def test_extract_with_confidence_all_rejected_returns_empty_zero():
+    reader = Reader(TSConfig())
+    data = _make_data(["  ", ""], [-1, -1])
+    with mock.patch("pytesseract.image_to_data", return_value=data):
+        text, conf = reader.extract_with_confidence(Mock())
+    assert text == ""
+    assert conf == 0.0
+
+
+def test_extract_with_confidence_propagates_tesseract_error():
+    reader = Reader(TSConfig())
+    with mock.patch("pytesseract.image_to_data", side_effect=TesseractError("", "")):
+        with pytest.raises(ExtractionError):
+            reader.extract_with_confidence(Mock())
