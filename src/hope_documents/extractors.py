@@ -48,8 +48,10 @@ class OCRAttributeExtractor:
 
     Regions are treated as hints: the crop is tried first, but if it returns
     nothing (misaligned box, low-res crop) the extractor falls back to a
-    full-image fuzzy search. Confidence is always returned — the chain decides
-    whether to try the next extractor; OCR never gates its own output.
+    full-image fuzzy search. Confidence is always returned with every result.
+    OCR never silences a value — if it finds text it returns it regardless of
+    confidence, letting the chain decide what to accept. Returns
+    ExtractionResult(value='', confidence=0.0) only when nothing is found.
     """
 
     def __init__(self, processor: Processor) -> None:

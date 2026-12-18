@@ -46,7 +46,8 @@ class LLMAttributeExtractor:
         for (cached_img_id, attr_names), values in self._cache.items():
             if cached_img_id == img_id and attribute_name in attr_names:
                 return values.get(attribute_name, ExtractionResult(value="", confidence=0.0))
-        # Cache miss — reached via ChainedAttributeExtractor.extract_attribute (admin test-regions path)
+        # Cache miss — only reached when extract_attribute is called directly
+        # (not via the production extract_all_attributes batch path)
         result = self._do_batch_call(image, [AttributeSpec(name=attribute_name, region=region)])
         self._cache[(img_id, (attribute_name,))] = result
         return result.get(attribute_name, ExtractionResult(value="", confidence=0.0))
@@ -66,7 +67,6 @@ class LLMAttributeExtractor:
             .with_batch_output_format(attr_names)
         )
         prompt = builder.build()
-        threshold = config.LLM_CONFIDENCE_THRESHOLD
 
         try:
             raw = self.backend.complete(prompt, image)
@@ -91,10 +91,6 @@ class LLMAttributeExtractor:
                 result[name] = ExtractionResult(value="", confidence=0.0)
                 continue
             field_confidence = field_data.get("confidence", 0)
-            if field_confidence < threshold:
-                # Keep internal silencing for solo-LLM usage; confidence preserved for chain inspection
-                result[name] = ExtractionResult(value="", confidence=field_confidence)
-                continue
             value = field_data.get("value")
             result[name] = ExtractionResult(
                 value=str(value).strip() if value is not None else "",

@@ -130,7 +130,7 @@ def _generic_fallback(extractor: AllAttributeExtractor, pil_image: Image.Image) 
 
 @shared_task
 def process_analysis_job(pk: str, version: int | None = None) -> None:
-    """Run OCR extraction for a single AnalysisJob, update its status fields, and POST to callback_url if set."""
+    """Run extraction for a single AnalysisJob, update its status fields, and POST to callback_url if set."""
     job = AnalysisJob.objects.select_related("document_type", "country").get(pk=pk)
 
     try:

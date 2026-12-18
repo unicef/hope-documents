@@ -25,9 +25,12 @@ def test_returns_value_on_high_confidence():
 
 
 @pytest.mark.django_db
-def test_returns_empty_on_low_confidence():
+def test_returns_value_with_low_confidence():
+    """Low-confidence LLM result preserves the value — the chain decides whether to accept it."""
     ex = _make_extractor('{"first_name": {"value": "X", "confidence": 0.3}}')
-    assert ex.extract_attribute(_image(), "first_name", None).value == ""
+    result = ex.extract_attribute(_image(), "first_name", None)
+    assert result.value == "X"
+    assert result.confidence == 0.3
 
 
 @pytest.mark.django_db
@@ -76,9 +79,12 @@ def test_confidence_above_one_passes():
 
 
 @pytest.mark.django_db
-def test_confidence_negative_fails():
+def test_negative_confidence_value_preserved():
+    """Negative confidence is unusual but the value is still returned; chain will not accept it."""
     ex = _make_extractor('{"first_name": {"value": "X", "confidence": -0.1}}')
-    assert ex.extract_attribute(_image(), "first_name", None).value == ""
+    result = ex.extract_attribute(_image(), "first_name", None)
+    assert result.value == "X"
+    assert result.confidence == -0.1
 
 
 @pytest.mark.django_db
@@ -111,7 +117,8 @@ def test_extract_all_attributes_low_confidence_field_is_empty():
     ex = LLMAttributeExtractor(backend)
     result = ex.extract_all_attributes(_image(), [AttributeSpec("first_name"), AttributeSpec("last_name")])
     assert result["first_name"].value == "ALICE"
-    assert result["last_name"].value == ""
+    assert result["last_name"].value == "?"
+    assert result["last_name"].confidence == 0.2
 
 
 @pytest.mark.django_db

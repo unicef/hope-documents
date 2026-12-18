@@ -1,5 +1,6 @@
 import itertools
 from pathlib import Path
+from subprocess import TimeoutExpired
 from unittest import mock
 from unittest.mock import Mock
 
@@ -114,8 +115,21 @@ def test_extract_with_confidence_all_rejected_returns_empty_zero():
     assert conf == 0.0
 
 
-def test_extract_with_confidence_propagates_tesseract_error():
+@pytest.mark.parametrize(
+    "exc",
+    [TesseractError("", ""), RuntimeError("fail"), TimeoutExpired(cmd="tesseract", timeout=10)],
+)
+def test_extract_with_confidence_propagates_errors(exc):
     reader = Reader(TSConfig())
-    with mock.patch("pytesseract.image_to_data", side_effect=TesseractError("", "")):
+    with mock.patch("pytesseract.image_to_data", side_effect=exc):
         with pytest.raises(ExtractionError):
             reader.extract_with_confidence(Mock())
+
+
+def test_extract_with_confidence_handles_float_confs():
+    reader = Reader(TSConfig())
+    data = _make_data(["JOHN"], [80.5])
+    with mock.patch("pytesseract.image_to_data", return_value=data):
+        text, conf = reader.extract_with_confidence(Mock())
+    assert text == "JOHN"
+    assert abs(conf - 0.805) < 0.001

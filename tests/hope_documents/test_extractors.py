@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 import pytest
 from PIL import Image as PILImage
 
+from hope_documents.exceptions import ExtractionError, InvalidImageError
 from hope_documents.extractors import (
     AllAttributeExtractor,
     AttributeExtractor,
@@ -230,3 +231,109 @@ def test_chain_extract_all_attributes_second_extractor_only_receives_unaccepted_
     b_call_specs = b.extract_all_attributes.call_args[0][1]
     assert len(b_call_specs) == 1
     assert b_call_specs[0].name == "needs_llm"
+
+
+def test_chain_ocr_fallback_beats_llm_fallback_when_both_below_threshold():
+    """When both OCR and LLM are below threshold, OCR's value is preferred (hallucination guard)."""
+    spec = AttributeSpec(name="field")
+    ocr = _extractor()
+    llm = _extractor()
+    ocr.extract_all_attributes.return_value = {"field": ExtractionResult("OCR_VALUE", 0.2)}
+    llm.extract_all_attributes.return_value = {"field": ExtractionResult("LLM_VALUE", 0.4)}
+    chain = ChainedAttributeExtractor([ocr, llm])
+    results = chain.extract_all_attributes(_image(), [spec])
+    assert results["field"].value == "OCR_VALUE"
+
+
+def test_chain_llm_fallback_used_when_ocr_finds_nothing():
+    """When OCR finds nothing at all, LLM's below-threshold value is the last resort."""
+    spec = AttributeSpec(name="field")
+    ocr = _extractor()
+    llm = _extractor()
+    ocr.extract_all_attributes.return_value = {"field": ExtractionResult("", 0.0)}
+    llm.extract_all_attributes.return_value = {"field": ExtractionResult("LLM_GUESS", 0.3)}
+    chain = ChainedAttributeExtractor([ocr, llm])
+    results = chain.extract_all_attributes(_image(), [spec])
+    assert results["field"].value == "LLM_GUESS"
+
+
+# --- OCRAttributeExtractor: region fall-through paths ---
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "empty_crop",
+        "ExtractionError",
+        "InvalidImageError",
+        "OSError",
+        "ValueError",
+    ],
+)
+def test_ocr_extractor_region_falls_through_to_find_single(setup):
+    """Region provided, but crop path fails or returns empty — must fall back to find_single."""
+    from hope_documents.archive.region import BoundingBox
+    from hope_documents.ocr.diff.common import Match
+
+    match = Match(text="last name", distance=0)
+    proc = MagicMock()
+    proc.find_single.return_value = ("last name SMITH", match)
+    extractor = OCRAttributeExtractor(proc)
+    region = BoundingBox.from_rect(0, 0, 5, 5)
+
+    exc_map = {
+        "ExtractionError": ExtractionError,
+        "InvalidImageError": InvalidImageError,
+        "OSError": OSError,
+        "ValueError": ValueError,
+    }
+    if setup == "empty_crop":
+        proc.reader.extract_with_confidence.return_value = ("", 0.0)
+    else:
+        proc.reader.extract_with_confidence.side_effect = exc_map[setup]()
+
+    result = extractor.extract_attribute(_image(), "last_name", region)
+    assert result.value == "SMITH"
+    proc.find_single.assert_called_once()
+
+
+# --- OCRAttributeExtractor: confidence threshold ---
+
+
+@pytest.mark.django_db
+def test_ocr_extractor_confidence_threshold_reads_constance():
+    proc = MagicMock()
+    extractor = OCRAttributeExtractor(proc)
+    assert isinstance(extractor.confidence_threshold, float)
+
+
+# --- ChainedAttributeExtractor: confidence threshold ---
+
+
+def test_chained_extractor_confidence_threshold_is_zero():
+    chain = ChainedAttributeExtractor([_extractor("x")])
+    assert chain.confidence_threshold == 0.0
+
+
+# --- OCRAttributeExtractor: label-match confidence heuristic ---
+
+
+@pytest.mark.parametrize(
+    ("distance", "expected_conf"),
+    [
+        (0, 0.8),  # max: raw=1.0, capped at 0.8
+        (2.5, 0.4),  # mid: raw=0.5, × 0.8
+        (5, 0.0),  # boundary: raw=0.0
+        (7, 0.0),  # beyond: clamped by max()
+    ],
+)
+def test_ocr_extractor_label_match_confidence_heuristic(distance, expected_conf):
+    from hope_documents.ocr.diff.common import Match
+
+    match = Match(text="name", distance=distance)
+    proc = MagicMock()
+    proc.reader.extract_with_confidence.return_value = ("", 0.0)
+    proc.find_single.return_value = ("name SMITH", match)
+    extractor = OCRAttributeExtractor(proc)
+    result = extractor.extract_attribute(_image(), "name", None)
+    assert abs(result.confidence - expected_conf) < 0.001
