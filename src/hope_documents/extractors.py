@@ -92,6 +92,8 @@ class OCRAttributeExtractor:
         after = text[label_pos + len(match.text) :].lstrip(" :\t")
         lines = [ln.strip() for ln in after.split("\n") if ln.strip()]
         value = lines[0] if lines else ""
+        if not value:
+            return ExtractionResult(value="", confidence=0.0)
         # Confidence heuristic: label-match quality (distance=0 → 0.8 max, distance=5 → 0.0)
         raw = max(0.0, 1.0 - (match.distance / 5))
         confidence = raw * 0.8

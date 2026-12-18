@@ -46,7 +46,7 @@ class LLMAttributeExtractor:
         for (cached_img_id, attr_names), values in self._cache.items():
             if cached_img_id == img_id and attribute_name in attr_names:
                 return values.get(attribute_name, ExtractionResult(value="", confidence=0.0))
-        # Cache miss — only reached via _generic_fallback (no document version matched)
+        # Cache miss — reached via ChainedAttributeExtractor.extract_attribute (admin test-regions path)
         result = self._do_batch_call(image, [AttributeSpec(name=attribute_name, region=region)])
         self._cache[(img_id, (attribute_name,))] = result
         return result.get(attribute_name, ExtractionResult(value="", confidence=0.0))
