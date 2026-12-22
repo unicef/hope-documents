@@ -13,7 +13,7 @@ CONSTANCE_ADDITIONAL_FIELDS = {
     ],
     "group_select": [
         "hope_documents.utils.constance.GroupSelect",
-        {"initial": None},
+        {"initial": None, "required": False},
     ],
 }
 
