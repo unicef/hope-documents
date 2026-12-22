@@ -13,7 +13,7 @@ CONSTANCE_ADDITIONAL_FIELDS = {
     ],
     "group_select": [
         "hope_documents.utils.constance.GroupSelect",
-        {"initial": None},
+        {"initial": None, "required": False},
     ],
 }
 
@@ -36,4 +36,10 @@ CONSTANCE_CONFIG: dict[str, tuple[Any, str, Any]] = {
         int,
     ),
     "LLM_CONFIDENCE_THRESHOLD": (0.5, "Minimum LLM confidence score to accept an extracted value (0.0–1.0)", float),
+    "OCR_CONFIDENCE_THRESHOLD": (
+        0.6,
+        "OCR confidence below this triggers the next extractor in the chain (0.0–1.0). "
+        "The OCR value is still returned as a fallback if no later extractor does better.",
+        float,
+    ),
 }

@@ -41,6 +41,9 @@ class BaseReader:
     def extract(self, image: Image, *, psm: int | None = None) -> str:
         raise NotImplementedError()
 
+    def extract_with_confidence(self, image: Image, *, psm: int | None = None) -> tuple[str, float]:
+        raise NotImplementedError()
+
 
 class Reader(BaseReader):
     lang = "eng"
@@ -49,5 +52,23 @@ class Reader(BaseReader):
         try:
             text = pytesseract.image_to_string(image, lang=self.lang, config=self.config.build(psm), timeout=10)
             return "\n".join([line for line in text.splitlines() if line])
+        except (TesseractError, RuntimeError, TimeoutExpired) as e:
+            raise ExtractionError() from e
+
+    def extract_with_confidence(self, image: Image, *, psm: int | None = None) -> tuple[str, float]:
+        try:
+            data = pytesseract.image_to_data(
+                image,
+                lang=self.lang,
+                config=self.config.build(psm),
+                output_type=pytesseract.Output.DICT,
+                timeout=10,
+            )
+            words = [(t, c) for t, c in zip(data["text"], data["conf"], strict=False) if c != -1 and str(t).strip()]
+            if not words:
+                return "", 0.0
+            text = " ".join(t for t, _ in words)
+            confidence = sum(c for _, c in words) / len(words) / 100.0
+            return text, confidence
         except (TesseractError, RuntimeError, TimeoutExpired) as e:
             raise ExtractionError() from e
