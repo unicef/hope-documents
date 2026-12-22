@@ -337,3 +337,26 @@ def test_ocr_extractor_label_match_confidence_heuristic(distance, expected_conf)
     extractor = OCRAttributeExtractor(proc)
     result = extractor.extract_attribute(_image(), "name", None)
     assert abs(result.confidence - expected_conf) < 0.001
+
+
+def test_ocr_extractor_label_match_no_text_after_label():
+    """find_single returns a match but no text follows the label — returns empty."""
+    from hope_documents.ocr.diff.common import Match
+
+    match = Match(text="last name", distance=0)
+    proc = MagicMock()
+    proc.reader.extract_with_confidence.return_value = ("", 0.0)
+    proc.find_single.return_value = ("last name", match)
+    extractor = OCRAttributeExtractor(proc)
+    result = extractor.extract_attribute(_image(), "last_name", None)
+    assert result.value == ""
+    assert result.confidence == 0.0
+
+
+def test_chain_second_low_conf_does_not_overwrite_first_fallback():
+    """When both extractors return low-confidence values, the first fallback is kept."""
+    a = _extractor("FIRST", 0.2)  # below threshold 0.5
+    b = _extractor("SECOND", 0.3)  # also below threshold 0.5
+    chain = ChainedAttributeExtractor([a, b])
+    result = chain.extract_attribute(_image(), "field", None)
+    assert result.value == "FIRST"
