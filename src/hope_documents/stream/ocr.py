@@ -6,6 +6,7 @@ from typing import Any
 
 from PIL import Image
 from azure.core.exceptions import AzureError
+from django.conf import settings
 from django.core.exceptions import SuspiciousOperation
 from django.core.files.storage import storages
 
@@ -124,8 +125,15 @@ def _error(error: str | None) -> dict[str, Any]:
 
 
 def _ocr_once(image: Image.Image, pattern: str) -> dict[str, Any]:
+    """Look for the pattern, accepting at most OCR_MAX_ERRORS character edits.
+
+    The engine's own default (5 edits) matches almost any 8-character number, so a
+    document showing a different number would be reported as found.
+    """
     processor = Processor(ts_config=TSConfig(), cv2_config=CV2Config())
-    findings = list(processor.find_text(image, pattern, mode=MatchMode.FIRST, debug=True))
+    findings = list(
+        processor.find_text(image, pattern, mode=MatchMode.FIRST, debug=True, max_errors=settings.OCR_MAX_ERRORS)
+    )
     if not findings:
         return _miss_or_error(processor)
     finding = findings[0]

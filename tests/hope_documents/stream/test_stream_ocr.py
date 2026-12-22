@@ -309,6 +309,32 @@ def test_real_engine_reading_without_a_match_is_ok(mock_extract, image_filename)
     assert result["error"] is None
 
 
+@pytest.mark.parametrize(
+    ("text", "found", "match"),
+    [
+        ("NATIONAL ID ID-987654", True, ["ID-987654", 0.0]),
+        ("NATIONAL ID ID-987656", True, ["ID-987656", 1.0]),
+        ("NATIONAL ID ID-987600", False, None),
+        ("NATIONAL ID ZX-123456", False, None),
+        ("NATIONAL ID", False, None),
+    ],
+    ids=["exact", "one-edit", "two-edits", "other-number", "no-number"],
+)
+def test_real_engine_found_only_within_max_errors(image_filename, text, found, match):
+    with patch("hope_documents.ocr.reader.Reader.extract", return_value=text):
+        result = process_document(image_filename, "ID-987654")
+
+    assert (result["status"], result["found"], result["match"]) == ("ok", found, match)
+
+
+def test_real_engine_uses_ocr_max_errors_setting(image_filename, settings):
+    settings.OCR_MAX_ERRORS = 0
+    with patch("hope_documents.ocr.reader.Reader.extract", return_value="ID-987656"):
+        result = process_document(image_filename, "ID-987654")
+
+    assert result["found"] is False
+
+
 @pytest.mark.parametrize("content", [b"not an image", b"hello", b""])
 @patch("hope_documents.stream.ocr.Processor")
 def test_process_document_undecodable_image_is_error_without_retry(mock_processor_cls, hope_storage, content):

@@ -169,3 +169,7 @@ The active chain is controlled by the `HOPE_EXTRACTOR_CHAIN` environment variabl
 | API schema | drf-spectacular (Swagger / ReDoc) |
 | API auth | hope-api-auth (`TokenRequiredView` + `Grant` enum) |
 | CLI | Click (via mkdocs-click autogen) |
+
+## OCR matching
+
+For each `hd.ocr.request` document, the stream worker reports `found: true` only when the image text contains the expected document number with at most `OCR_MAX_ERRORS` character edits (default `1`). Spaces, `-`, `.` and `/` are ignored, and look-alike characters such as `O`/`0` are treated as equal. `match` holds the text that matched and its edit distance. With the engine's own default of 5 edits, almost any 8-character number matched, so a document showing a different number was reported as found.
