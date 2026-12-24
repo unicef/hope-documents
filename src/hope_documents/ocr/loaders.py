@@ -3,15 +3,12 @@ from collections.abc import Generator, Sequence
 from typing import Any
 
 import cv2
-import matplotlib as mpl
-import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from hope_documents.exceptions import InvalidImageError
 from hope_documents.utils.image import get_image
 
-mpl.use("agg")
 loader_registry = []
 
 
@@ -107,22 +104,16 @@ class EnhancedLoader(Loader):
     """
 
     def process(self, image: Image.Image) -> Image.Image:
-        """Load and process an image to make text more readable."""
-        rgb_image = np.array(image)
-        gray = cv2.cvtColor(rgb_image, cv2.COLOR_BGR2GRAY)
-        plt.subplot(2, 3, 2)
-        plt.axis("off")
+        """Load and process an image to make text more readable.
+
+        The image is converted to grayscale with PIL first, so every image mode works
+        (grayscale, palette, 16-bit, 1-bit, RGB, RGBA, CMYK).
+        """
+        gray = np.array(image.convert("L"))
         scale_factor = 2
         upscaled = cv2.resize(gray, None, fx=scale_factor, fy=scale_factor, interpolation=cv2.INTER_CUBIC)
-        plt.subplot(2, 3, 3)
-        plt.axis("off")
         blurred = cv2.GaussianBlur(upscaled, (5, 5), 0)
-        plt.subplot(2, 3, 4)
-        plt.axis("off")
         _, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        plt.subplot(2, 3, 5)
-        plt.axis("off")
-        plt.tight_layout()
         return Image.fromarray(thresh)
 
 

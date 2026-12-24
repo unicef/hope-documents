@@ -7,6 +7,7 @@ from hope_documents.exceptions import InvalidImageError
 from hope_documents.ocr.loaders import (
     BWLoader,
     CV2Loader,
+    EnhancedLoader,
     ImprovedLoader,
     Loader,
     PILLoader,
@@ -99,3 +100,14 @@ def test_rotate_valid(loader, filename, caplog):
 def test_load_invalid(loader, filename, caplog):
     with pytest.raises(InvalidImageError):
         loader.load(filename)
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "CMYK", "L", "LA", "P", "1", "I;16"])
+def test_enhanced_loader_accepts_every_image_mode(mode):
+    """EnhancedLoader used to fail with cv2.error on images without 3 or 4 channels."""
+    image = Image.new("RGB", (40, 20), "white").convert(mode)
+
+    processed = EnhancedLoader().process(image)
+
+    assert processed.mode == "L"
+    assert processed.size == (80, 40)
