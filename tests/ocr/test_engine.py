@@ -650,3 +650,17 @@ class TestProcessor:
 
         mock_loader.load.assert_called_once_with(filepath)
         mock_reader.extract.assert_not_called()
+
+
+@patch("hope_documents.ocr.reader.Reader.extract", return_value="")
+def test_find_text_reaches_every_loader_for_grayscale_image(extract):
+    """A grayscale image must not stop the scan at EnhancedLoader."""
+    processor = Processor(ts_config=TSConfig(), cv2_config=CV2Config())
+    image = Image.new("L", (40, 20), 255)
+
+    assert list(processor.find_text(image, "ID-987654", debug=True, max_errors=1)) == []
+
+    attempts = processor.debug_info.iterations
+    assert {attempt.loader for attempt in attempts} == {loader.__name__ for loader in processor.loader_classes}
+    assert not [attempt.error for attempt in attempts if attempt.error]
+    assert extract.call_count == len(attempts)

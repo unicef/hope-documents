@@ -192,6 +192,13 @@ DEFAULTS = {
         False,
         "The root directory for media files.",
     ),
+    "OCR_MAX_ERRORS": (
+        int,
+        1,
+        1,
+        False,
+        "Most character edits between the expected document number and the OCR text that still count as found.",
+    ),
     "OCR_RESULT_PUBLISH_MAX_RETRIES": (
         int,
         10,
